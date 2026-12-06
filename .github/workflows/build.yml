@@ -1,4 +1,4 @@
-name: Build Windows installer
+name: Build ADRmixer installer
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
       - name: Upload installer as artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WebDJ-Setup
+          name: ADRmixer-Setup
           path: dist/*.exe
           if-no-files-found: error
 

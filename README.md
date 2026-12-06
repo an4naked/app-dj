@@ -1,17 +1,23 @@
-# WebDJ
+# ADRmixer
 
-Mezclador DJ con vídeos de YouTube y controladores MIDI, empaquetado como aplicación de escritorio para Windows (Electron).
+Mezclador DJ para Windows con vídeos de YouTube, controladores MIDI y playlists de YouTube Music (Electron).
 
 ## Descargar
-Ve a **Releases** y descarga `WebDJ-Setup-<versión>.exe`.
+En **Releases** descarga `ADRmixer-Setup-<versión>.exe`.
 
-## Publicar una versión nueva
-Crea una etiqueta (por ejemplo `v1.0.0`) o un Release nuevo con esa etiqueta. GitHub Actions compila el instalador en Windows y lo adjunta al Release automáticamente. También puedes lanzarlo a mano desde la pestaña **Actions → Build Windows installer → Run workflow** y descargar el `.exe` como artefacto.
+## Publicar una versión
+Crea una etiqueta `v2.0.0` (o un Release con esa etiqueta): GitHub Actions compila el instalador en Windows y lo adjunta.
+También puedes lanzar **Actions → Build ADRmixer installer → Run workflow** y bajar el `.exe` como artefacto.
 
 ## Desarrollo
     npm install
     npm start
 
-## Compilar el instalador en local (Windows)
+## Compilar en local (Windows)
     npm run dist
-El resultado queda en `dist/`.
+
+## Estructura
+- `main.js` proceso principal (servidor local fijo, permisos, IPC, inyección del puente de audio)
+- `providers.js` inicio de sesión OAuth (PKCE) y lectura de playlists de YouTube; tokens cifrados con DPAPI
+- `audio-bridge.js` cadena Web Audio (EQ, filtro, salidas, auriculares) que se inyecta en el reproductor
+- `app/` interfaz (decks, mixer, biblioteca, MIDI, ajustes, temas y editor de disposición)

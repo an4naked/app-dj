@@ -1,8 +1,8 @@
 {
-  "name": "webdj",
-  "productName": "WebDJ",
-  "version": "1.0.0",
-  "description": "Mezclador DJ con vídeos de YouTube y controladores MIDI",
+  "name": "adrmixer",
+  "productName": "ADRmixer",
+  "version": "2.0.0",
+  "description": "ADRmixer · mezclador DJ con YouTube y controladores MIDI",
   "main": "main.js",
   "author": "WebDJ",
   "license": "MIT",
@@ -15,15 +15,18 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "com.webdj.app",
-    "productName": "WebDJ",
-    "copyright": "WebDJ",
+    "appId": "com.adrmixer.app",
+    "productName": "ADRmixer",
+    "copyright": "ADRmixer",
     "directories": {
       "output": "dist",
       "buildResources": "build"
     },
     "files": [
       "main.js",
+      "preload.js",
+      "providers.js",
+      "audio-bridge.js",
       "app/**/*",
       "build/icon.png",
       "package.json"
@@ -39,7 +42,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "WebDJ-Setup-${version}.${ext}",
+      "artifactName": "ADRmixer-Setup-${version}.${ext}",
       "signExecutable": false
     },
     "nsis": {
@@ -48,7 +51,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "WebDJ",
+      "shortcutName": "ADRmixer",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "deleteAppDataOnUninstall": false,
