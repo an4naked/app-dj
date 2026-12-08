@@ -52,7 +52,11 @@ function handleCallback(query) {
   const page = (title, msg) => `<!doctype html><meta charset="utf-8"><title>ADRmixer</title><body style="font:16px system-ui;background:#0b0d12;color:#e7ebf3;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h1 style="margin:0 0 8px">${title}</h1><p style="color:#8791a5">${msg}</p></div>`;
   if (!p) return page('Enlace caducado', 'Vuelve a ADRmixer e inicia sesión de nuevo.');
   pending.delete(state); clearTimeout(p.timer);
-  if (query.get('error')) { p.reject(new Error('El proveedor devolvió: ' + query.get('error'))); return page('No se pudo conectar', 'Puedes cerrar esta pestaña.'); }
+  if (query.get('error')) {
+    const e = query.get('error');
+    p.reject(new Error(e === 'access_denied' ? 'Google ha denegado el acceso (access_denied): la app está en modo «Prueba» y tu correo no figura como usuario de prueba. En Google Cloud → Pantalla de consentimiento OAuth → Público → Usuarios de prueba, añade tu correo (o publica la app).' : 'Google devolvió: ' + e));
+    return page('No se pudo conectar', e === 'access_denied' ? 'Acceso denegado: añade tu correo en Google Cloud → Pantalla de consentimiento OAuth → Público → Usuarios de prueba (o publica la app). Después vuelve a intentarlo.' : 'Puedes cerrar esta pestaña.');
+  }
   p.resolve({ code: query.get('code') });
   return page('ADRmixer conectado', 'Ya puedes cerrar esta pestaña y volver a la aplicación.');
 }
@@ -216,4 +220,13 @@ async function search(q) {
   return (j.items || []).filter(i => i.id && i.id.videoId).map(i => ({ ytId: i.id.videoId, title: i.snippet.title, artist: i.snippet.channelTitle, thumb: i.snippet.thumbnails && i.snippet.thumbnails.default ? i.snippet.thumbnails.default.url : '' }));
 }
 
-module.exports = { setRedirect, handleCallback, login, logout, status, playlists, tracks, search, CALLBACK_PATH };
+async function embeddable(ids) {         // 1 unidad de cuota por cada 50 ids (la búsqueda cuesta 100)
+  const out = {};
+  for (let i = 0; i < ids.length; i += 50) {
+    const j = await call('google', 'https://www.googleapis.com/youtube/v3/videos?part=status&id=' + ids.slice(i, i + 50).map(encodeURIComponent).join(','));
+    (j.items || []).forEach(v => { out[v.id] = !!(v.status && v.status.embeddable); });
+  }
+  return out;
+}
+
+module.exports = { embeddable, setRedirect, handleCallback, login, logout, status, playlists, tracks, search, CALLBACK_PATH };

@@ -12,7 +12,7 @@
   };
   const DEFAULT = Object.assign({
     preset: 'serato', radius: 9, font: 'system', fontScale: 1, fontWeight: 500,
-    show: { pads: true, loops: true, wave: true, library: true }, libH: 30
+    show: { pads: true, loops: true, wave: true, library: true, fx: true }, libH: 30
   }, PRESETS.serato);
 
   const FONTS = {
@@ -72,7 +72,7 @@
       set('--tex-btn', texture(t.btnTex, t.btnInt)); set('--tex-btn-size', texSize(t.btnTex));
       set('--lib-h', t.libH + 'vh');
       b.toggle('light', light);
-      b.toggle('no-pads', !t.show.pads); b.toggle('no-loops', !t.show.loops); b.toggle('no-wave', !t.show.wave); b.toggle('no-lib', !t.show.library);
+      b.toggle('no-pads', !t.show.pads); b.toggle('no-loops', !t.show.loops); b.toggle('no-wave', !t.show.wave); b.toggle('no-lib', !t.show.library); b.toggle('no-fx', !t.show.fx);
       ADR.bus.emit('theme', t);
     }
   };

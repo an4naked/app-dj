@@ -7,7 +7,7 @@
 
   const L = ADR.library = {
     items: store.get('lib', []).map(i => ({ ytId: i.ytId || i.id, title: i.title, artist: i.artist, thumb: i.thumb, dur: i.dur, bad: i.bad })),
-    tab: 'lib', sel: null, conn: null, pls: null, plSel: null, tracks: [], note: '', msg: '', results: [], lastSync: 0, revs: {},
+    tab: 'lib', files: store.get('local', []), embCache: store.get('emb', {}), altMap: store.get('altMap', {}), quotaUntil: 0, sel: null, conn: null, pls: null, plSel: null, tracks: [], note: '', msg: '', results: [], lastSync: 0, revs: {},
 
     save() { store.set('lib', this.items); },
     get googleOn() { return !!(this.conn && this.conn.google && this.conn.google.connected); },
@@ -20,18 +20,31 @@
       this.root = root;
       root.append(
         h('div', { class: 'lib-head' },
-          h('div', { class: 'tabs', id: 'lib-tabs' }, [['lib', 'Biblioteca'], ['ytm', 'YouTube Music'], ['search', 'Buscar']].map(([k, t]) =>
+          h('div', { class: 'tabs', id: 'lib-tabs' }, [['lib', 'Biblioteca'], ['files', 'Mis archivos'], ['ytm', 'YouTube Music'], ['search', 'Buscar']].map(([k, t]) =>
             h('button', { class: 'btn sm', 'data-tab': k, onclick: () => this.setTab(k) }, t))),
+          h('button', { class: 'btn sm primary', id: 'addFolder', title: 'Busca archivos de audio (mp3, wav, flac, m4a, ogg) en una carpeta', onclick: () => this.addFolder() }, 'Añadir carpeta'),
           h('input', { id: 'lib-in', type: 'search', placeholder: 'Busca en YouTube o pega uno o varios enlaces y pulsa Intro…', onkeydown: e => { if (e.key === 'Enter') this.submit(e.target); } })),
         h('div', { class: 'lib-body', id: 'lib-body' }));
       ADR.reg('lib.scroll', 'rel', 'Biblioteca · desplazar selección', 'Biblioteca', d => this.move(d), null);
       ADR.bus.on('connect-changed', async () => { await this.refreshConn(); this.pls = null; this.plSel = null; this.tracks = []; this.lastSync = 0; this.sync(true); this.paint(); });
       window.addEventListener('focus', () => this.sync(false));
       setInterval(() => { if (this.tab === 'ytm' && document.hasFocus()) this.sync(false, 85000); }, 30000);
+      if (ADR.desktop && this.files.length) window.adrDesktop.files.resolve(this.files.map(f => f.path)).then(m => { this.files.forEach(f => { f.url = m[f.path]; }); this.files = this.files.filter(f => f.url); this.paint(); }).catch(() => { /* */ });
       this.refreshConn().then(() => { this.paint(); if (this.googleOn) this.sync(true); });
       this.paint();
     },
 
+    async addFolder() {
+      if (!ADR.desktop) { ADR.toast('Añadir carpeta solo está disponible en la aplicación de escritorio'); return; }
+      try {
+        const r = await window.adrDesktop.files.pickFolder(); if (!r) return;
+        const have = new Set(this.files.map(f => f.path)); let n = 0;
+        r.items.forEach(i => { if (!have.has(i.path)) { this.files.push(i); n++; } else { const o = this.files.find(f => f.path === i.path); o.url = i.url; } });
+        this.saveFiles(); this.setTab('files');
+        ADR.toast(r.items.length ? `${n} archivos de audio añadidos de «${r.dir}»` : 'No hay archivos de audio en esa carpeta', 3500);
+      } catch (e) { ADR.toast('No se pudo leer la carpeta: ' + (e.message || e), 5000); }
+    },
+    saveFiles() { store.set('local', this.files.map(f => ({ id: f.id, ytId: f.ytId, local: true, title: f.title, artist: f.artist, path: f.path }))); },
     setTab(k) { this.tab = k; if (k === 'ytm') this.sync(false, 20000); this.paint(); },
     submit(inp) {
       const text = inp.value.trim(); if (!text) return;
@@ -54,16 +67,17 @@
 
     /* ---- búsqueda ---- */
     async searchRaw(q) {
+      if (Date.now() < this.quotaUntil) throw new Error('QUOTA');
       if (ADR.desktop && this.googleOn) return (await window.adrDesktop.connect.search(q)).map(norm);
       const key = store.get('ytKey', ''); if (!key) throw new Error('NOAUTH');
-      const j = await (await fetch('https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=15&q=' + encodeURIComponent(q) + '&key=' + encodeURIComponent(key))).json();
-      if (j.error) throw new Error(j.error.message);
+      const j = await (await fetch('https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&q=' + encodeURIComponent(q) + '&key=' + encodeURIComponent(key))).json();
+      if (j.error) throw new Error(this.isQuota(j.error.message) ? 'QUOTA' : j.error.message);
       return (j.items || []).map(i => norm({ ytId: i.id.videoId, title: i.snippet.title, artist: i.snippet.channelTitle, thumb: i.snippet.thumbnails && i.snippet.thumbnails.default && i.snippet.thumbnails.default.url }));
     },
     async search(q) {
       this.tab = 'search'; this.msg = 'Buscando…'; this.results = []; this.paint();
       try { this.results = await this.searchRaw(q); this.msg = this.results.length ? '' : 'Sin resultados'; }
-      catch (e) { this.msg = e.message === 'NOAUTH' ? 'Para buscar, inicia sesión con tu cuenta de YouTube o añade una clave de API en Ajustes → Conectar.' : 'Error de búsqueda: ' + e.message; }
+      catch (e) { this.msg = e.message === 'QUOTA' ? 'Has agotado la cuota diaria de búsquedas de YouTube (se renueva a diario). Puedes seguir pegando enlaces o usando tus archivos locales.' : e.message === 'NOAUTH' ? 'Para buscar, inicia sesión con tu cuenta de YouTube o añade una clave de API en Ajustes → Conectar.' : 'Error de búsqueda: ' + e.message; }
       this.paint();
     },
 
@@ -88,7 +102,15 @@
     },
 
     /* ---- carga en decks y alternativa ---- */
-    visible() { return this.tab === 'lib' ? this.items : this.tab === 'search' ? this.results : this.tracks; },
+    isQuota(m) { return /quota/i.test(String(m || '')); },
+    async embeddable(ids) {                       // videos.list: 1 unidad por 50 vídeos (la búsqueda cuesta 100)
+      const need = ids.filter(i => !(i in this.embCache));
+      if (need.length && ADR.desktop && this.googleOn) {
+        try { Object.assign(this.embCache, await window.adrDesktop.connect.embeddable(need)); store.set('emb', this.embCache); } catch (e) { if (this.isQuota(e.message)) this.quotaUntil = Date.now() + 36e5; }
+      }
+      return Object.fromEntries(ids.map(i => [i, this.embCache[i]]));
+    },
+    visible() { return this.tab === 'lib' ? this.items : this.tab === 'files' ? this.files : this.tab === 'search' ? this.results : this.tracks; },
     select(it) { this.sel = it; this.paint(); },
     move(d) {
       const l = this.visible(); if (!l.length) return;
@@ -99,8 +121,11 @@
     loadSelected(deckId) { if (this.sel) this.loadTo(deckId, this.sel); else ADR.toast('Selecciona primero una pista en la biblioteca'); },
     loadTo(deckId, it) {
       const d = ADR.decks[deckId]; if (!d) return;
-      if (it.bad) { d.load(it); d.failed.add(it.ytId); this.alt(d, it); return; }
+      if (it.local) { if (!it.url) { ADR.toast('El archivo ya no está disponible'); return; } d.load(it); return; }
+      if (this.altMap[it.ytId]) { d.load({ ytId: this.altMap[it.ytId], title: it.title, artist: it.artist }); return; }
+      if (it.bad || this.embCache[it.ytId] === false) { d.load(it); d.failed.add(it.ytId); this.alt(d, it); return; }
       d.load(it);
+      if (!(it.ytId in this.embCache)) this.embeddable([it.ytId]).then(r => { if (r[it.ytId] === false && d.vid === it.ytId) { d.failed.add(it.ytId); this.alt(d, it); } });
     },
     onPlayerError(deck, code) {
       if ((code === 101 || code === 150) && deck.meta && !deck.failed.has(deck.vid)) {
@@ -111,21 +136,34 @@
       ADR.toast(`Deck ${deck.id}: ${(ADR.ytErr && ADR.ytErr[code]) || 'error ' + code}`, 6000);
     },
     async alt(deck, it) {
-      const q = clean([it.artist, it.title].filter(Boolean).join(' ')).slice(0, 120) + ' audio';
+      if (deck.alting) return; deck.alting = true;
+      const base = clean([it.artist, it.title].filter(Boolean).join(' ')).slice(0, 120);
       try {
-        const res = await this.searchRaw(q);
-        const c = res.find(r => !deck.failed.has(r.ytId) && r.ytId !== it.ytId);
-        if (!c) { ADR.toast(`«${it.title}» no se puede incrustar y no encontré otra versión.`, 6000); return; }
-        deck.load({ ytId: c.ytId, title: c.title, artist: c.artist || it.artist }, { keepFailed: true });
-        ADR.toast(`«${it.title}» no permite incrustarse: cargada otra versión («${c.title}»).`, 6000);
+        // 1) comprobar si es incrustable (1 ud.) · 2) máximo DOS búsquedas (100 ud. cada una) · 3) si falla, sin resultados
+        for (const q of [base + ' audio', base]) {
+          const res = (await this.searchRaw(q)).filter(r => r.ytId !== it.ytId && !deck.failed.has(r.ytId));
+          const emb = await this.embeddable(res.map(r => r.ytId));
+          const c = res.find(r => emb[r.ytId] !== false);
+          if (c) {
+            this.altMap[it.ytId] = c.ytId; store.set('altMap', this.altMap);
+            deck.load({ ytId: c.ytId, title: c.title, artist: c.artist || it.artist }, { keepFailed: true });
+            ADR.toast(`«${it.title}» no permite incrustarse: cargada otra versión («${c.title}»).`, 6000); return;
+          }
+        }
+        ADR.toast(`«${it.title}»: no hay resultados posibles (no se puede incrustar y no hay otra versión).`, 6000);
       } catch (e) {
-        ADR.toast(e.message === 'NOAUTH' ? `«${it.title}» no permite incrustarse. Para buscar una versión alternativa conecta tu cuenta en Ajustes → Conectar.` : 'No se pudo buscar una alternativa: ' + e.message, 7000);
-      }
+        ADR.toast(e.message === 'QUOTA' ? 'Cuota diaria de búsquedas de YouTube agotada: no se buscarán alternativas hasta mañana. Prueba con un archivo local.' : e.message === 'NOAUTH' ? `«${it.title}» no permite incrustarse. Para buscar una versión alternativa conecta tu cuenta en Ajustes → Conectar.` : 'No se pudo buscar una alternativa: ' + e.message, 7000);
+        if (e.message === 'QUOTA') this.quotaUntil = Date.now() + 36e5;
+      } finally { deck.alting = false; }
     },
 
     /* ---- pintado ---- */
     row(it, o = {}) {
       const sel = this.sel && this.sel.ytId === it.ytId;
+      if (it.local) return h('div', { class: 'item' + (sel ? ' sel' : ''), onclick: () => this.select(it) },
+        h('div', { class: 'ico' }, '♪'), h('div', { class: 't' }, h('b', {}, it.title), h('small', {}, it.artist || 'Archivo local')),
+        h('button', { class: 'btn xs a', onclick: e => { e.stopPropagation(); this.loadTo('A', it); } }, 'A'), h('button', { class: 'btn xs b', onclick: e => { e.stopPropagation(); this.loadTo('B', it); } }, 'B'),
+        h('button', { class: 'btn xs', title: 'Quitar', onclick: e => { e.stopPropagation(); this.files = this.files.filter(f => f.path !== it.path); this.saveFiles(); this.paint(); } }, '✕'));
       return h('div', { class: 'item' + (sel ? ' sel' : '') + (it.bad ? ' bad' : ''), onclick: () => this.select(it) },
         h('img', { src: it.thumb || `https://i.ytimg.com/vi/${it.ytId}/default.jpg`, loading: 'lazy', alt: '' }),
         h('div', { class: 't' }, h('b', {}, it.title), h('small', {}, [it.artist, it.dur ? fmtDur(it.dur) : ''].filter(Boolean).join(' · '))),
@@ -142,6 +180,7 @@
       body.innerHTML = '';
       const list = (arr, o, empty) => h('div', { class: 'list' }, arr.length ? arr.map(i => this.row(i, o)) : h('div', { class: 'empty' }, empty));
       if (this.tab === 'lib') body.append(list(this.items, { remove: true }, 'Biblioteca vacía. Pega enlaces de YouTube arriba, busca canciones o abre tus playlists de YouTube Music.'));
+      else if (this.tab === 'files') body.append(list(this.files, {}, 'Pulsa «Añadir carpeta» para buscar archivos de audio (mp3, wav, flac, m4a, ogg) en tu equipo.'));
       else if (this.tab === 'search') body.append(list(this.results, { add: true }, this.msg || 'Escribe arriba el nombre de una canción o artista y pulsa Intro.'));
       else if (!ADR.desktop) body.append(h('div', { class: 'empty' }, 'Las playlists de YouTube Music solo están disponibles en la aplicación de escritorio.'));
       else if (!this.googleOn) body.append(h('div', { class: 'empty' }, 'Conecta tu cuenta para ver aquí tus playlists de YouTube Music.', h('br'), h('button', { class: 'btn sm primary', onclick: () => ADR.settings.open('connect') }, 'Abrir Ajustes → Conectar')));

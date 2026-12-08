@@ -3,7 +3,7 @@
 (function () {
   const ADR = window.ADR, { $, h, clamp, store } = ADR;
   const DEFAULTS = { master: 0.8, phones: 0.7, phonesMix: 0.5, xf: 0.5, curve: 'dj' };
-  const chan = () => ({ gain: 0.5, hi: 0.5, mid: 0.5, low: 0.5, filter: 0.5, vol: 0.8, pfl: false });
+  const chan = () => ({ gain: 0.5, hi: 0.5, mid: 0.5, low: 0.5, filter: 0.5, vol: 0.8, pfl: false, fxDelay: false, fxReverb: false, fxAmt: 0.5 });
 
   const db2g = db => Math.pow(10, db / 20);
   const eqDb = n => (n < 0.5 ? -40 * (1 - 2 * n) : 9 * (2 * n - 1));        // 0 = anulado, 0.5 = 0 dB, 1 = +9 dB
@@ -29,6 +29,7 @@
       const mix = S.phonesMix;
       return {
         trim: db2g((s.gain - 0.5) * 24), low: eqDb(s.low), mid: eqDb(s.mid), high: eqDb(s.hi), filter: (s.filter - 0.5) * 2,
+        fxDelay: s.fxDelay ? 0.25 + s.fxAmt * 0.75 : 0, fxReverb: s.fxReverb ? 0.25 + s.fxAmt * 0.75 : 0, fxTime: 0.2 + s.fxAmt * 0.6,
         vol, cuePre: s.pfl ? ph * (mix <= 0.5 ? 1 : 2 * (1 - mix)) : 0, cuePost: ph * (mix >= 0.5 ? 1 : 2 * mix)
       };
     },
@@ -36,7 +37,7 @@
       const d = ADR.decks && ADR.decks[id]; if (!d || !d.ready) return;
       const p = this.paramsFor(id);
       if (ADR.audio.active(id)) {
-        try { d.player.setVolume(100); } catch (e) { /* */ }
+        if (!d.local) { try { d.player.setVolume(100); } catch (e) { /* */ } }
         ADR.audio.send(id, { cmd: 'set', p });
       } else {
         try { d.player.setVolume(Math.round(clamp(p.vol, 0, 1) * 100)); } catch (e) { /* */ }
@@ -51,6 +52,7 @@
       if (key === 'vol') { const f = $('#fader-' + id); if (f) f.value = Math.round(v * 1000); }
       this.push(id);
       if (key === 'pfl' || key === 'vol') this.paintPfl();
+      if (key === 'fxDelay' || key === 'fxReverb') { const d = ADR.decks[id]; if (d) d.updateButtons(); }
     },
     setGlobal(key, v, fromUi) {
       this.S[key] = v;
@@ -92,6 +94,9 @@
       const row = (label, key) => h('div', { class: 'mx-row' },
         h('div', { class: 'k a', id: `k-A-${key}` }), h('span', { class: 'mx-lbl' }, label), h('div', { class: 'k b', id: `k-B-${key}` }));
       root.append(
+        h('div', { class: 'mic', id: 'micbox' },
+          h('button', { class: 'btn xs', id: 'micBtn', title: 'Activar o desactivar el micrófono' }, 'MIC'),
+          h('div', { class: 'micmeter', id: 'micMeter' }, h('i', {}))),
         h('div', { class: 'mx-title' }, 'MIXER'),
         h('div', { class: 'mx-top' },
           h('div', { class: 'mx-k' }, h('div', { class: 'k', id: 'k-master' }), h('span', {}, 'MASTER')),
@@ -137,8 +142,17 @@
       ADR.reg('fadeA', 'button', 'Fundido automático hacia A', 'Mixer', () => this.fade(0), $('#fadeA', root));
       ADR.reg('fadeB', 'button', 'Fundido automático hacia B', 'Mixer', () => this.fade(1), $('#fadeB', root));
 
+      const mb = $('#micBtn', root), paintMic = () => mb.classList.toggle('on', !!ADR.audio.cfg.mic.on);
+      mb.addEventListener('click', () => this.toggleMic()); paintMic(); this.paintMic = paintMic;
+      ADR.reg('mic', 'button', 'Micrófono on/off', 'Mixer', () => this.toggleMic(), mb);
+      ADR.bus.on('mic', p => { const i = $('#micMeter i'); if (i) i.style.width = (Math.min(1, Math.sqrt(p) * 1.1) * 100).toFixed(0) + '%'; });
       ADR.bus.on('meter', (id, m) => { this.meterPeaks[id] = m; if (!this.raf) this.raf = requestAnimationFrame(() => this.paintMeters()); });
       this.paintPfl();
+    },
+    async toggleMic() {
+      const c = ADR.audio.cfg.mic; c.on = !c.on; ADR.audio.save();
+      if (c.on) await ADR.audio.startMic(); else await ADR.audio.stopMic();
+      this.paintMic(); ADR.bus.emit('audio-state');
     },
     strip(d) {
       return h('div', { class: 'mx-strip ' + d.toLowerCase() },

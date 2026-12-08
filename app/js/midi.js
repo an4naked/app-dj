@@ -23,6 +23,10 @@
       add('note', pc, 0x20, d + '.in'); add('note', pc, 0x21, d + '.out'); add('note', pc, 0x22, d + '.exit');
       add('note', pc, 0x10, d + '.l4'); add('note', pc, 0x11, d + '.lhalf'); add('note', pc, 0x12, d + '.ldouble'); add('note', pc, 0x13, d + '.exit');
       add('note', 6, 0x46 + ch, d + '.load');
+      // Unidad FX (canales 5 y 6): 3 botones y knob izquierdo (nº según el mapeo de Mixxx; sin probar en hardware)
+      const fc = 4 + ch;
+      add('note', fc, 0x47, d + '.fxDelay'); add('note', fc, 0x48, d + '.fxBrake'); add('note', fc, 0x49, d + '.fxReverb');
+      add('cc', fc, 0x06, d + '.fxAmt', { b14: 1 });
     });
     add('cc', 6, 0x1F, 'xfade', { b14: 1 }); add('cc', 6, 0x05, 'phonesMix', { b14: 1 });
     add('cc', 6, 0x40, 'lib.scroll', { rel: 'o64' }); add('cc', 6, 0x64, 'lib.scroll', { rel: 'o64' });
@@ -45,8 +49,17 @@
     keysFor(id) { return Object.entries(this.map()).filter(([, b]) => b.c === id).map(([k]) => k); },
     describe(k) { const [t, ch, n] = k.split(':'); return `${{ note: 'Nota', cc: 'CC', pb: 'Pitch' }[t]} ${n} · canal ${+ch + 1}`; },
 
+    /* VU de cada deck: CC#2 del canal del deck (0..127); el clip enciende el tope de la escala */
+    vu: { A: -1, B: -1 },
+    sendVu(id, m) {
+      if (!this.outPort || !this.active || !this.auto) return;
+      const lvl = Math.min(1, Math.sqrt(m.q != null && m.q > 0 ? m.q : m.p || 0)), v = (m.q || m.p || 0) >= 0.98 ? 127 : Math.round(lvl * 118);
+      if (this.vu[id] === v) return; this.vu[id] = v;
+      try { this.outPort.send([0xB0 | (id === 'A' ? 0 : 1), 2, v]); } catch (e) { /* puerto cerrado */ }
+    },
     async init() {
       ADR.bus.on('led', (id, on) => this.sendLed(id, on));
+      ADR.bus.on('meter', (id, m) => this.sendVu(id, m));
       document.addEventListener('click', e => {
         if (!this.screen) return;
         const el = e.target.closest && e.target.closest('[data-ctl]'); if (!el) return;

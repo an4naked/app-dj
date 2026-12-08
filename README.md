@@ -19,5 +19,5 @@ También puedes lanzar **Actions → Build ADRmixer installer → Run workflow**
 ## Estructura
 - `main.js` proceso principal (servidor local fijo, permisos, IPC, inyección del puente de audio)
 - `providers.js` inicio de sesión OAuth (PKCE) y lectura de playlists de YouTube; tokens cifrados con DPAPI
-- `audio-bridge.js` cadena Web Audio (EQ, filtro, salidas, auriculares) que se inyecta en el reproductor
+- `app/engine.js` cadena Web Audio (EQ, filtro, salidas, auriculares) que se inyecta en el reproductor
 - `app/` interfaz (decks, mixer, biblioteca, MIDI, ajustes, temas y editor de disposición)

@@ -14,10 +14,12 @@
     save() { store.set('audio', this.cfg); },
     frame(id) { return document.getElementById('yt-' + id); },
     send(id, msg) {
+      const d = ADR.decks && ADR.decks[id];
+      if (d && d.local && d.lp) { d.lp.chain.handle(msg); return; }
       const f = this.frame(id);
       try { if (f && f.contentWindow) f.contentWindow.postMessage(Object.assign({ __adr: 1 }, msg), this.frameOrigin); } catch (e) { /* aún sin cargar */ }
     },
-    active(id) { return this.cfg.advanced && this.st[id].state === 'ok'; },
+    active(id) { const d = ADR.decks && ADR.decks[id]; if (d && d.local) return true; return this.cfg.advanced && this.st[id].state === 'ok'; },
     label(id) {
       const s = this.st[id];
       if (!this.cfg.advanced) return 'Desactivado';
@@ -48,7 +50,8 @@
       return { mode: 'default', master: '', cue: '' };
     },
     applyOutput() {
-      if (!this.cfg.advanced) return;
+      const loc = id => ADR.decks && ADR.decks[id] && ADR.decks[id].local;
+      if (!this.cfg.advanced) { ['A', 'B'].filter(loc).forEach(id => this.send(id, { cmd: 'output', cfg: this.outputConfig() })); return; }
       ['A', 'B'].forEach(id => this.send(id, { cmd: 'output', cfg: this.outputConfig() }));
     },
     cueAvailable() { return this.cfg.advanced && (this.cfg.mode === 'split' || this.cfg.mode === 'quad'); },
@@ -59,9 +62,11 @@
       this.send(id, { cmd: 'tone', target });
     },
 
-    onMessage(ev) {
-      if (ev.origin !== this.frameOrigin) return;
-      const m = ev.data; if (!m || m.__adr !== 1 || !this.st[m.deck]) return;
+    onMessage(ev) { if (ev.origin !== this.frameOrigin) return; this.handle(ev.data); },
+    handle(m) {
+      if (!m || m.__adr !== 1 || !this.st[m.deck]) return;
+      const dk = ADR.decks && ADR.decks[m.deck];
+      if (dk && dk.local !== !!m.local) return;          // ignora mensajes del reproductor que no está activo
       const s = this.st[m.deck];
       switch (m.type) {
         case 'status':
@@ -70,7 +75,7 @@
           if (m.state === 'nosignal') ADR.toast(`Deck ${m.deck}: el procesado no recibe señal. Desactiva «Audio avanzado» en Ajustes → Audio y reinicia.`, 6000);
           if (m.state === 'error') ADR.toast(`Deck ${m.deck}: no se pudo activar el audio avanzado (${m.msg})`, 5000);
           ADR.bus.emit('audio-state'); break;
-        case 'meter': s.meter = { p: m.p, r: m.r, l: m.l, m: m.m, h: m.h }; ADR.bus.emit('meter', m.deck, s.meter); break;
+        case 'meter': s.meter = { p: m.p, r: m.r, l: m.l, m: m.m, h: m.h, q: m.q || 0, k: m.k || 0 }; ADR.bus.emit('meter', m.deck, s.meter); break;
         case 'output':
           s.out = m; s.ch = m.channels || s.ch;
           if (m.ok === false && m.msg) ADR.toast(`Deck ${m.deck}: ${m.msg}`, 5000);
@@ -109,14 +114,16 @@
         const masterLabel = this.cfg.mode === 'quad' ? this.cfg.quad : (this.cfg.mode === 'split' ? this.cfg.master : '');
         const out = masterLabel && outputs.find(d => norm(d.label) === norm(masterLabel));
         if (out && ctx.setSinkId) await ctx.setSinkId(out.deviceId);
-        const src = ctx.createMediaStreamSource(stream), g = ctx.createGain();
-        g.gain.value = c.level; src.connect(g); g.connect(ctx.destination);
-        this.mic = { ctx, stream, gain: g };
+        const src = ctx.createMediaStreamSource(stream), g = ctx.createGain(), an = ctx.createAnalyser(); an.fftSize = 512;
+        g.gain.value = c.level; src.connect(g); g.connect(ctx.destination); g.connect(an);
+        const buf = new Float32Array(512);
+        const iv = setInterval(() => { an.getFloatTimeDomainData(buf); let pk = 0; for (let i = 0; i < 512; i++) { const a = Math.abs(buf[i]); if (a > pk) pk = a; } ADR.bus.emit('mic', pk); }, 50);
+        this.mic = { ctx, stream, gain: g, iv };
         return true;
       } catch (e) { ADR.toast('No se pudo abrir el micrófono: ' + (e.message || e), 5000); c.on = false; this.save(); return false; }
     },
     async stopMic() {
-      const m = this.mic; if (m.stream) m.stream.getTracks().forEach(t => t.stop());
+      const m = this.mic; if (m.iv) clearInterval(m.iv); ADR.bus.emit('mic', 0); if (m.stream) m.stream.getTracks().forEach(t => t.stop());
       if (m.ctx) { try { await m.ctx.close(); } catch (e) { /* */ } }
       this.mic = { ctx: null, stream: null, gain: null };
     },

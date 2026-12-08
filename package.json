@@ -1,7 +1,7 @@
 {
   "name": "adrmixer",
   "productName": "ADRmixer",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "ADRmixer · mezclador DJ con YouTube y controladores MIDI",
   "main": "main.js",
   "author": "WebDJ",
@@ -26,7 +26,6 @@
       "main.js",
       "preload.js",
       "providers.js",
-      "audio-bridge.js",
       "app/**/*",
       "build/icon.png",
       "package.json"

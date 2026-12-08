@@ -30,6 +30,7 @@
     ADR.library.build($('#library'));
     ADR.layout.init();
     ADR.settings.init();
+    if (ADR.desktop) { $('#minBtn').onclick = () => window.adrDesktop.win.minimize(); $('#closeBtn').onclick = () => window.adrDesktop.win.close(); } else $('.wbtns').remove();
     ADR.bus.on('midi-state', status);
     ADR.midi.init().then(status);
     ADR.midi.markMapped();

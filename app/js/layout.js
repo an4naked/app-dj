@@ -3,7 +3,7 @@
 (function () {
   const ADR = window.ADR, { $, $$, h, clamp, store } = ADR;
   const COLS = 48, ROWS = 32;
-  const DEF = { A: { x: 0, y: 0, w: 19, h: 22 }, mixer: { x: 19, y: 0, w: 10, h: 22 }, B: { x: 29, y: 0, w: 19, h: 22 }, library: { x: 0, y: 22, w: 48, h: 10 } };
+  const DEF = { A: { x: 0, y: 0, w: 19, h: 17 }, mixer: { x: 19, y: 0, w: 10, h: 17 }, B: { x: 29, y: 0, w: 19, h: 17 }, library: { x: 0, y: 17, w: 48, h: 15 } };
   const MIN = { A: { w: 12, h: 14 }, B: { w: 12, h: 14 }, mixer: { w: 8, h: 14 }, library: { w: 12, h: 5 } };
   const NAME = { A: 'Deck A', B: 'Deck B', mixer: 'Mixer', library: 'Biblioteca' };
   const clone = o => JSON.parse(JSON.stringify(o));
